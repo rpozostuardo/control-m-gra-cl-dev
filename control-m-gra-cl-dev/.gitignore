@@ -1,0 +1,30 @@
+# Entornos virtuales
+venv/
+env/
+.venv/
+
+# Bytecode de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Archivos de paquetes/distribución
+*.egg
+*.egg-info/
+dist/
+build/
+
+# Configuraciones sensibles (NUNCA versionar)
+*.env
+*.key
+*.secret
+config/passwords.py
+config/credentials*
+
+# Logs
+*.log
+logs/
+
+# Archivos temporales
+*.tmp
+*.temp

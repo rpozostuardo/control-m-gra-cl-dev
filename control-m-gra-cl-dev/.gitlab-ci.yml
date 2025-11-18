@@ -1,0 +1,71 @@
+default:
+  image: hub.fif.tech/devops-core/k8simage:2.0.10
+  tags:
+    - fif-core-oci-corp
+
+variables:
+  COUNTRY_CERT: "cl"
+  DEPLOY_GROUP: "expl"
+  DEPLOY_PATH: "/u01/home/apli/BFACLGRA"
+  DEPLOY_USER: "expclgra"
+  HOSTS_ADDR: 10.227.48.78
+  SOURCE_BIN_PATH: $CI_PROJECT_DIR/bin
+
+stages:
+  - show
+  - deploy
+
+show:
+  stage: show
+  script:
+    - edited_elem_list=$(git diff --no-commit-id --name-only -r $CI_COMMIT_SHA^ $CI_COMMIT_SHA)
+    - echo "Elementos editados " $edited_elem_list
+  only:
+    refs:
+      - dev
+
+.before_script_template:
+  before_script:
+    - python3 -m pip install --upgrade --user ansible
+    - ansible --version
+    - git clone https://oauth:${PRIVATE_TOKEN}@gitlab.falabella.tech/fif/core/infraestructura/oci/ansible/generic-deploy-sync.git
+    - cp $CI_PROJECT_DIR/generic-deploy-sync/ansible_cl.cfg /etc/ansible/ansible_cl.cfg
+    - mkdir -p /opt/keys
+    - cp ${fif_cl_current} /opt/keys/fif_cl
+    - sed -i 's!^private_key_file.*!private_key_file=/opt/keys/fif_cl!g' /etc/ansible/ansible_cl.cfg
+    - chmod 600 /opt/keys/*
+    - ls
+    - cat /opt/keys/fif_cl
+    - sed -i 's!^host_key_checking.*!host_key_checking = False!g' /etc/ansible/ansible_cl.cfg
+    - apk add rsync
+
+deploy:
+  extends: .before_script_template
+  stage: deploy
+  script:
+    - |
+      for i in $(echo $HOSTS_ADDR); do
+        echo "🚀 Sync files en nodo $i ..."
+        ansible-playbook \
+          -i ${i}, \
+          -u opc \
+          --private-key /opt/keys/fif_cl \
+          --ssh-common-args='-o StrictHostKeyChecking=no' \
+          $CI_PROJECT_DIR/generic-deploy-sync/roles/execute_role.yml \
+          --extra-var "deploy_user=$DEPLOY_USER deploy_group=$DEPLOY_GROUP path_to_deploy=$DEPLOY_PATH path_src_files=$SOURCE_BIN_PATH"
+
+        echo "⚙️ Configurando variables de entorno en nodo $i usando el módulo copy..."
+        ansible ${i} -i ${i}, -u opc \
+          --private-key /opt/keys/fif_cl \
+          --ssh-common-args='-o StrictHostKeyChecking=no' \
+          -b \
+          -m copy \
+          -a "content='ROLE_ID=${ROLE_ID}\nSECRET_ID=${SECRET_ID}\nPATH_VAULT_APIKEY_SGP=${PATH_VAULT_APIKEY_SGP}\nENDPOINT_VAULT=${ENDPOINT_VAULT}\nDB_USER=${DB_USER}\nDB_PASSWORD=${DB_PASSWORD}\nDB_HOST=${DB_HOST}\nDB_PORT=${DB_PORT}\nDB_SERVICE_NAME=${DB_SERVICE_NAME}\nDEPLOY_USER=${DEPLOY_USER}' dest=/etc/default/BFACLGRA owner=root group=root mode=0644"
+
+        echo 'Variables de entorno actualizadas en el servidor.'
+      done
+  only:
+    refs:
+      - dev
+  when: manual
+
